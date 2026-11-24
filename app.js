@@ -97,14 +97,24 @@ function showAdminSection(sec) {
   const viewAcc = $('viewAdminAccount');
   const viewReg = $('viewRegisterTeacher');
   const viewMan = $('viewManageTeachers');
+  const viewCld = $('viewAdminCloud');
 
   if (hub) hub.style.display = (sec === 'hub') ? 'block' : 'none';
   if (viewAcc) viewAcc.style.display = (sec === 'account') ? 'block' : 'none';
   if (viewReg) viewReg.style.display = (sec === 'register') ? 'block' : 'none';
   if (viewMan) viewMan.style.display = (sec === 'manage') ? 'block' : 'none';
+  if (viewCld) viewCld.style.display = (sec === 'cloud') ? 'block' : 'none';
 
-  if (sec === 'account') loadAdminAccountData();
+  if (sec === 'account') {
+    loadAdminAccountData();
+    loadCloudStorageInfo();
+  }
   if (sec === 'manage') loadTeachersList();
+  if (sec === 'cloud') {
+    loadCldctrStorageInfo();
+    loadAdminCloudBackups();
+    updateCloudPeriodSelect();
+  }
   if (sec === 'register' && registerForm) {
     registerForm.reset();
     const rErr = $('registerError');
@@ -123,6 +133,9 @@ if ($('btnOpenRegisterTeacher')) {
 }
 if ($('btnOpenManageTeachers')) {
   $('btnOpenManageTeachers').addEventListener('click', () => showAdminSection('manage'));
+}
+if ($('btnOpenAdminCloud')) {
+  $('btnOpenAdminCloud').addEventListener('click', () => showAdminSection('cloud'));
 }
 
 // ============ ADMIN ACCOUNT SETTINGS ============
@@ -198,7 +211,7 @@ if (adminAccountForm) {
     btn.disabled = true;
     btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Guardando...';
 
-    const res = await eel.update_admin_account(newUsername, newPass, p1, r1, p2, r2, p3, r3)();
+    const res = await eel.update_admin_account(newUsername, newPass, p1, r1, p2, r2, p3, r3, gmail)();
 
     btn.disabled = false;
     btn.innerHTML = '<span>Guardar Cambios</span> <i class="fas fa-save"></i>';
@@ -530,6 +543,12 @@ function applyPermissions() {
     importNewEntryBtnLabel.style.display = (!isAdmin && !isPrimaria) ? 'inline-flex' : 'none';
   }
 
+  // "Guardar en la Nube": visible tanto para profesores como para admin
+  const btnCloudHeader = $('btnCloudBackupHeader');
+  const btnCloudSidebar = $('btnCloudBackupSidebar');
+  if (btnCloudHeader) btnCloudHeader.style.display = 'inline-flex';
+  if (btnCloudSidebar) btnCloudSidebar.style.display = 'flex';
+
   // Configurar el selector de nivel al agregar un alumno
   populateStudentLevelDropdown();
 }
@@ -561,9 +580,28 @@ async function renderDashboard() {
   if (activeLevelTab) activeLevelTab.classList.add('active');
 }
 
+function matchesLevelView(s, level) {
+  if (level === 'primaria_prescolar') {
+    return s.level === 'primaria' || s.level === 'prescolar';
+  }
+  if (level === 'bachillerato') {
+    return s.level === 'bachillerato' ||
+      ((s.level === 'primaria' || s.level === 'prescolar') && s.tipo === 'Egresado');
+  }
+  return s.level === level;
+}
+
+function formatStudentLevelLabel(s) {
+  const base = levelNames[s.level] || s.level;
+  if ((s.level === 'primaria' || s.level === 'prescolar') && s.tipo === 'Egresado') {
+    return `${base} (Egresado)`;
+  }
+  return base;
+}
+
 function updateCounts() {
-  const countPrimariaPrescolar = students.filter(s => s.level === 'primaria' || s.level === 'prescolar').length;
-  const countBachillerato = students.filter(s => s.level === 'bachillerato').length;
+  const countPrimariaPrescolar = students.filter(s => matchesLevelView(s, 'primaria_prescolar')).length;
+  const countBachillerato = students.filter(s => matchesLevelView(s, 'bachillerato')).length;
   
   const elPP = document.getElementById('count-primaria_prescolar');
   if (elPP) elPP.textContent = countPrimariaPrescolar;
@@ -585,9 +623,7 @@ document.querySelectorAll('.welcome-level-btn').forEach(btn => {
 function renderStudents() {
   const q = searchInput.value.trim().toLowerCase();
   const filtered = students.filter(s => {
-    const matchesLevel = (currentLevel === 'primaria_prescolar') 
-      ? (s.level === 'primaria' || s.level === 'prescolar') 
-      : (s.level === currentLevel);
+    const matchesLevel = matchesLevelView(s, currentLevel);
     return matchesLevel &&
       (!q || s.nombre.toLowerCase().includes(q) || s.apellido.toLowerCase().includes(q) || s.cedula.toLowerCase().includes(q) || (s.anios && s.anios.some(a => a.toLowerCase().includes(q))));
   });
@@ -602,7 +638,7 @@ function renderStudents() {
     <tr>
       <td><strong>${s.nombre}</strong></td>
       <td>${s.apellido}</td>
-      <td>${levelNames[s.level]}</td>
+      <td>${formatStudentLevelLabel(s)}</td>
       <td>${s.cedula}</td>
       <td>
         <button onclick="openPerfil(${s.id})" style="background:none;border:none;cursor:pointer;color:#4f46e5;font-size:1.2rem;" title="Ver perfil"><i class="fa-solid fa-eye"></i></button>
@@ -659,7 +695,7 @@ function handleSearch() {
         s.cedula.toLowerCase().includes(q) ||
         (s.anios && s.anios.some(a => a.toLowerCase().includes(q)));
         
-      const matchesLvl = lvlFilter === 'todos' || s.level === lvlFilter;
+      const matchesLvl = lvlFilter === 'todos' || matchesLevelView(s, lvlFilter);
       const matchesYr = yrFilter === 'todos' || (s.anios && s.anios.includes(yrFilter));
       
       return matchesQuery && matchesLvl && matchesYr;
@@ -677,7 +713,7 @@ function handleSearch() {
         <tr>
           <td><strong>${s.nombre}</strong></td>
           <td>${s.apellido}</td>
-          <td>${levelNames[s.level]}</td>
+          <td>${formatStudentLevelLabel(s)}</td>
           <td>${s.cedula}</td>
           <td>
             <button onclick="openPerfil(${s.id})" style="background:none;border:none;cursor:pointer;color:#4f46e5;font-size:1.2rem;" title="Ver perfil"><i class="fa-solid fa-eye"></i></button>
@@ -707,9 +743,7 @@ if (filterAnio) {
 function renderLevelsTable() {
   const q = searchInput.value.trim().toLowerCase();
   const filtered = students.filter(s => {
-    const matchesLevel = (currentLevel === 'primaria_prescolar') 
-      ? (s.level === 'primaria' || s.level === 'prescolar') 
-      : (s.level === currentLevel);
+    const matchesLevel = matchesLevelView(s, currentLevel);
     return matchesLevel &&
       (!q || s.nombre.toLowerCase().includes(q) || s.apellido.toLowerCase().includes(q) || s.cedula.toLowerCase().includes(q) || (s.anios && s.anios.some(a => a.toLowerCase().includes(q))));
   });
@@ -1374,9 +1408,14 @@ async function openPerfil(alumnoId) {
   const res = await eel.get_notas(alumnoId)();
   const notasSubidas = res.success ? res.notas : {};
   
+  const isPrimariaEgresadoEnBach = (currentLevel === 'bachillerato') &&
+    (alumno.level === 'primaria' || alumno.level === 'prescolar') &&
+    alumno.tipo === 'Egresado';
+  const effectiveCurPeriod = isPrimariaEgresadoEnBach ? '1er Año' : alumno.ingreso_periodo;
+
   // Auto-activar repitienteMode si ya existe una nota repitiente guardada para el período actual
-  const isProgressiveCheck = (alumno.tipo === 'Regular' || alumno.tipo === 'Nuevo Ingreso') && alumno.ingreso_periodo;
-  if (isProgressiveCheck && notasSubidas[alumno.ingreso_periodo + ' Repitiente']) {
+  const isProgressiveCheck = ((alumno.tipo === 'Regular' || alumno.tipo === 'Nuevo Ingreso') && alumno.ingreso_periodo) || isPrimariaEgresadoEnBach;
+  if (isProgressiveCheck && notasSubidas[effectiveCurPeriod + ' Repitiente']) {
     repitienteMode = true;
   }
   
@@ -1414,8 +1453,8 @@ async function openPerfil(alumnoId) {
   notasContainer.innerHTML = '';
   let hasAnyNote = false;
 
-  // ——— Para Primaria, Preescolar y Bachillerato Regular / Nuevo Ingreso: Flujo Progresivo ———
-  const isProgressive = (alumno.tipo === 'Regular' || alumno.tipo === 'Nuevo Ingreso') && alumno.ingreso_periodo;
+  // ——— Para Primaria, Preescolar y Bachillerato Regular / Nuevo Ingreso (o Egresado de Primaria en Bachillerato): Flujo Progresivo ———
+  const isProgressive = ((alumno.tipo === 'Regular' || alumno.tipo === 'Nuevo Ingreso') && alumno.ingreso_periodo) || isPrimariaEgresadoEnBach;
 
   // Helper para construir una fila de nota
   function buildNoteRow({id, period, displayPeriod, notaInfo, labelTag, labelColor, bgColor, borderStyle, isCurrentUpload, isRepitienteUpload, hintText}) {
@@ -1469,10 +1508,10 @@ async function openPerfil(alumnoId) {
   }
 
   if (isProgressive) {
-    const curPeriod = alumno.ingreso_periodo;
+    const curPeriod = effectiveCurPeriod;
     let prevPeriods = [];
 
-    if (alumno.level === 'bachillerato') {
+    if (alumno.level === 'bachillerato' || isPrimariaEgresadoEnBach) {
       const bOrder = ['6to Grado', '1er Año', '2do Año', '3er Año', '4to Año', '5to Año'];
       if (curPeriod === '1er Año') {
         if (notasSubidas['6to Grado']) prevPeriods.push('6to Grado');
@@ -1543,8 +1582,8 @@ async function openPerfil(alumnoId) {
       // Fila NORMAL del año actual (abajo) — promueve
       const curNota = notasSubidas[curPeriod];
       let hintText = 'Al subir esta nota, el alumno avanzará al siguiente grado.';
-      if (alumno.level === 'bachillerato') {
-        if (curPeriod === '1er Año') hintText = 'Al subir esta nota, se guardará 1er Año y el alumno avanzará a 2do Año.';
+      if (alumno.level === 'bachillerato' || isPrimariaEgresadoEnBach) {
+        if (curPeriod === '1er Año') hintText = 'Al subir esta nota, se guardará 1er Año, se eliminará 6to Grado y el alumno avanzará a 2do Año de Bachillerato.';
         else if (curPeriod === '2do Año') hintText = 'Al subir esta nota, se conservará la nota de 1er Año y el alumno avanzará a 3er Año.';
         else if (curPeriod === '3er Año') hintText = 'Al subir esta nota, se eliminará la nota de 1er Año (conservando 2do Año) y el alumno avanzará a 4to Año.';
         else if (curPeriod === '4to Año') hintText = 'Al subir esta nota, se eliminará la nota de 2do Año (conservando 3er Año) y el alumno avanzará a 5to Año.';
@@ -1572,8 +1611,8 @@ async function openPerfil(alumnoId) {
       const curNota = notasSubidas[curPeriod];
       if (curNota) hasAnyNote = true;
       let hintText = 'Al subir esta nota, pasará a ser el año anterior y el alumno avanzará al siguiente grado.';
-      if (alumno.level === 'bachillerato') {
-        if (curPeriod === '1er Año') hintText = 'Al subir esta nota, se guardará 1er Año y el alumno avanzará a 2do Año.';
+      if (alumno.level === 'bachillerato' || isPrimariaEgresadoEnBach) {
+        if (curPeriod === '1er Año') hintText = 'Al subir esta nota, se guardará 1er Año, se eliminará 6to Grado y el alumno avanzará a 2do Año de Bachillerato.';
         else if (curPeriod === '2do Año') hintText = 'Al subir esta nota, se conservará la nota de 1er Año y el alumno avanzará a 3er Año.';
         else if (curPeriod === '3er Año') hintText = 'Al subir esta nota, se eliminará la nota de 1er Año (conservando 2do Año) y el alumno avanzará a 4to Año.';
         else if (curPeriod === '4to Año') hintText = 'Al subir esta nota, se eliminará la nota de 2do Año (conservando 3er Año) y el alumno avanzará a 5to Año.';
@@ -2172,6 +2211,677 @@ if (userSecurityForm) {
     }
   });
 }
+
+// ============ INFORMACIÓN DE ALMACENAMIENTO EN LA NUBE ============
+async function loadCloudStorageInfo() {
+  const refreshIcon = $('iconRefreshStorage');
+  if (refreshIcon) refreshIcon.classList.add('fa-spin');
+
+  try {
+    const res = await eel.get_cloud_storage_info()();
+    if (refreshIcon) refreshIcon.classList.remove('fa-spin');
+
+    if (res && res.success) {
+      const rawPct = res.percentage || 0;
+      // Mínimo visual: si hay datos (> 0 bytes), mostrar al menos 3% para que la barra sea visible
+      const pct = res.used_bytes > 0 ? Math.max(rawPct, 3) : 0;
+
+      let barColor = 'linear-gradient(90deg, #f38020, #ea580c)';
+      if (rawPct > 85) {
+        barColor = 'linear-gradient(90deg, #ef4444, #dc2626)';
+      } else if (rawPct > 60) {
+        barColor = 'linear-gradient(90deg, #f59e0b, #d97706)';
+      }
+
+      // Actualizar tarjeta en viewAdminAccount
+      if ($('adminStorageUsedText')) $('adminStorageUsedText').textContent = res.used_str;
+      if ($('adminStorageTotalText')) $('adminStorageTotalText').textContent = res.total_str;
+      if ($('adminStorageFreeText')) $('adminStorageFreeText').textContent = `${res.free_str} libres`;
+      if ($('adminStoragePercentText')) $('adminStoragePercentText').textContent = `${res.percentage}%`;
+      if ($('adminStorageFilesCount')) $('adminStorageFilesCount').textContent = `${res.files_count}`;
+      if ($('adminStorageProgressBar')) {
+        $('adminStorageProgressBar').style.width = `${pct}%`;
+        $('adminStorageProgressBar').style.background = barColor;
+      }
+
+      // Actualizar barra dentro de modalCloudBackup
+      if ($('modalStorageUsedText')) $('modalStorageUsedText').textContent = res.used_str;
+      if ($('modalStorageFreeText')) $('modalStorageFreeText').textContent = `${res.free_str} libres`;
+      if ($('modalStoragePercentText')) $('modalStoragePercentText').textContent = `${res.percentage}%`;
+      if ($('modalStorageProgressBar')) {
+        $('modalStorageProgressBar').style.width = `${pct}%`;
+        $('modalStorageProgressBar').style.background = barColor;
+      }
+
+      // Consultar los últimos respaldos de Primaria y Bachillerato para mostrarlos en la tarjeta de admin
+      try {
+        const sumRes = await eel.get_latest_backups_summary()();
+        if (sumRes && sumRes.success) {
+          const bBach = sumRes.latest_bachillerato;
+          const bPrim = sumRes.latest_primaria;
+
+          if ($('adminLatestBachText')) {
+            $('adminLatestBachText').textContent = bBach ? `${bBach.fecha} (${bBach.size})` : 'Ninguno en la nube';
+          }
+          if ($('adminLatestPrimText')) {
+            $('adminLatestPrimText').textContent = bPrim ? `${bPrim.fecha} (${bPrim.size})` : 'Ninguno en la nube';
+          }
+
+          if ($('btnRestoreLatestCloud')) {
+            $('btnRestoreLatestCloud').disabled = !sumRes.has_any;
+          }
+        }
+      } catch (e_bk) {
+        console.error("Error consultando últimos respaldos:", e_bk);
+      }
+    }
+  } catch (e) {
+    if (refreshIcon) refreshIcon.classList.remove('fa-spin');
+    console.error("Error al obtener información de almacenamiento en la nube:", e);
+  }
+}
+window.loadCloudStorageInfo = loadCloudStorageInfo;
+
+async function restoreLatestCloudBackup() {
+  try {
+    const sumRes = await eel.get_latest_backups_summary()();
+    if (!sumRes || !sumRes.success || !sumRes.has_any) {
+      alert("No se encontraron respaldos guardados en Cloudflare R2 para restaurar.");
+      return;
+    }
+
+    const bBach = sumRes.latest_bachillerato;
+    const bPrim = sumRes.latest_primaria;
+    const bTodos = sumRes.latest_todos;
+
+    let detallesText = "";
+    if (bTodos && (!bBach || bTodos.mtime >= bBach.mtime) && (!bPrim || bTodos.mtime >= bPrim.mtime)) {
+      detallesText = `• Respaldo General (Todos): ${bTodos.filename} (${bTodos.fecha})`;
+    } else {
+      if (bBach) detallesText += `• Bachillerato: ${bBach.filename} (${bBach.fecha})\n`;
+      if (bPrim) detallesText += `• Primaria / Preescolar: ${bPrim.filename} (${bPrim.fecha})\n`;
+    }
+
+    const confirmMsg = 
+      `¿Deseas restaurar las últimas copias de seguridad de la nube?\n\n` +
+      `Se recuperarán los datos de Primaria y Bachillerato al mismo tiempo:\n\n` +
+      detallesText.trim() + `\n\n` +
+      `Se actualizarán los estudiantes, notas y documentos en la base de datos de esta computadora.\n\n` +
+      `¿Deseas continuar?`;
+
+    if (!confirm(confirmMsg)) return;
+
+    const btn = $('btnRestoreLatestCloud');
+    let originalHTML = '';
+    if (btn) {
+      originalHTML = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Restaurando...';
+    }
+
+    const restoreRes = await eel.restore_latest_cloud_backup()();
+
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = originalHTML;
+    }
+
+    if (restoreRes && restoreRes.success) {
+      let filesList = "";
+      if (restoreRes.details && restoreRes.details.length > 0) {
+        filesList = restoreRes.details.map(d => `• ${d.nivel}: ${d.count} alumnos (${d.filename})`).join('\n');
+      }
+
+      alert(
+        `¡Restauración Simultánea Completada con Éxito!\n\n` +
+        `Se recuperaron los últimos datos de la nube:\n\n` +
+        (filesList || `• Total de alumnos restaurados / actualizados: ${restoreRes.count}`) + `\n\n` +
+        `Todos los estudiantes y notas de Primaria y Bachillerato están listos en el sistema.`
+      );
+
+      // Recargar alumnos en memoria y refrescar dashboard
+      const updated = await eel.get_alumnos(null)();
+      students = updated;
+      await renderDashboard();
+      await loadCloudStorageInfo();
+    } else {
+      alert("Error al restaurar: " + (restoreRes ? restoreRes.error : "Error desconocido"));
+    }
+  } catch (e) {
+    alert("Error inesperado al restaurar: " + e);
+  }
+}
+window.restoreLatestCloudBackup = restoreLatestCloudBackup;
+
+// ============ MODAL COPIA EN LA NUBE (CLOUDFLARE R2) ============
+async function updateModalCloudPeriodSelect() {
+  const periodSel = $('cloudModalPeriodSelect');
+  if (!periodSel) return;
+
+  const isAdmin = currentUser && currentUser.isAdmin;
+  let targetLvl = currentUser ? currentUser.level : currentLevel;
+  if (isAdmin) {
+    const selectLvl = $('cloudAdminLevelSelect');
+    if (selectLvl) targetLvl = selectLvl.value;
+  }
+
+  periodSel.innerHTML = '<option value="">General (Todos los años/grados)</option>';
+  try {
+    const res = await eel.get_available_periods_for_backup(targetLvl)();
+    if (res && res.success && res.periods && res.periods.length > 0) {
+      res.periods.forEach(p => {
+        const val = typeof p === 'object' ? p.periodo : p;
+        const lbl = typeof p === 'object' ? `${p.periodo} (${p.nivel})` : p;
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = lbl;
+        periodSel.appendChild(opt);
+      });
+    }
+  } catch (e) {
+    console.error('Error cargando años/grados para modal:', e);
+  }
+}
+window.updateModalCloudPeriodSelect = updateModalCloudPeriodSelect;
+
+async function openCloudModal() {
+  const modal = $('modalCloudBackup');
+  if (!modal) return;
+  
+  const alertStatus = $('cloudAlertStatus');
+  if (alertStatus) alertStatus.style.display = 'none';
+
+  const isAdmin = currentUser && currentUser.isAdmin;
+  const adminLevelBlock = $('cloudAdminLevelBlock');
+  const levelBadge = $('cloudLevelBadge');
+  const btnSave = $('btnSaveCloudBackup');
+
+  if (isAdmin) {
+    if (adminLevelBlock) adminLevelBlock.style.display = 'block';
+    if (levelBadge) levelBadge.textContent = 'Selección del Administrador';
+  } else {
+    if (adminLevelBlock) adminLevelBlock.style.display = 'none';
+    const userLvl = currentUser ? currentUser.level : currentLevel;
+    if (levelBadge) levelBadge.textContent = levelNames[userLvl] || userLvl;
+  }
+
+  if (btnSave) btnSave.disabled = false;
+  modal.style.display = 'flex';
+
+  loadCloudStorageInfo();
+  await updateModalCloudPeriodSelect();
+  await loadCloudBackups();
+}
+
+function closeCloudModal() {
+  const modal = $('modalCloudBackup');
+  if (modal) modal.style.display = 'none';
+}
+
+async function saveStudentsToCloud() {
+  const alertStatus = $('cloudAlertStatus');
+  const isAdmin = currentUser && currentUser.isAdmin;
+  let targetLvl = currentUser ? currentUser.level : currentLevel;
+
+  if (isAdmin) {
+    const selectLvl = $('cloudAdminLevelSelect');
+    if (selectLvl) targetLvl = selectLvl.value;
+  }
+
+  const periodSel = $('cloudModalPeriodSelect');
+  const periodoFilter = periodSel ? periodSel.value : '';
+
+  const btn = $('btnSaveCloudBackup');
+  const originalHTML = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Guardando y subiendo a Cloudflare R2...';
+
+  if (alertStatus) alertStatus.style.display = 'none';
+
+  try {
+    const res = await eel.backup_to_cloud(currentUser ? currentUser.id : null, targetLvl, null, periodoFilter)();
+
+    btn.disabled = false;
+    btn.innerHTML = originalHTML;
+
+    if (res.success) {
+      if (alertStatus) {
+        alertStatus.style.display = 'block';
+        alertStatus.style.background = '#ecfdf5';
+        alertStatus.style.color = '#065f46';
+        alertStatus.style.border = '1px solid #a7f3d0';
+        alertStatus.innerHTML = `
+          <div style="font-weight:700; margin-bottom:4px;"><i class="fas fa-check-circle"></i> ¡Respaldo guardado y subido a Cloudflare R2 con éxito!</div>
+          <div style="font-size:0.82rem;"><strong>Archivo:</strong> ${res.filename} (${res.size})</div>
+          <div style="font-size:0.82rem;"><strong>Alumnos incluidos:</strong> ${res.count}</div>
+          <div style="font-size:0.82rem;"><strong>Nube:</strong> Cloudflare R2 (10 GB Gratis)</div>
+        `;
+      }
+      loadCloudStorageInfo();
+      await loadCloudBackups();
+    } else {
+      if (alertStatus) {
+        alertStatus.style.display = 'block';
+        alertStatus.style.background = '#fef2f2';
+        alertStatus.style.color = '#dc2626';
+        alertStatus.style.border = '1px solid #fecaca';
+        alertStatus.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Error: ${res.error}`;
+      }
+    }
+  } catch (e) {
+    btn.disabled = false;
+    btn.innerHTML = originalHTML;
+    if (alertStatus) {
+      alertStatus.style.display = 'block';
+      alertStatus.style.background = '#fef2f2';
+      alertStatus.style.color = '#dc2626';
+      alertStatus.style.border = '1px solid #fecaca';
+      alertStatus.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Error inesperado: ${e}`;
+    }
+  }
+}
+
+async function loadCloudBackups() {
+  const container = $('cloudBackupsContainer');
+  if (!container) return;
+
+  container.innerHTML = `
+    <div style="padding:24px; text-align:center; color:#94a3b8; font-size:0.88rem;">
+      <i class="fas fa-spinner fa-spin"></i> Conectando con Cloudflare R2...
+    </div>
+  `;
+
+  try {
+    const userLvl = currentUser ? currentUser.level : currentLevel;
+    const res = await eel.get_cloud_backups(userLvl)();
+
+    if (!res.success) {
+      container.innerHTML = `
+        <div style="padding:16px; background:#fef2f2; color:#dc2626; border-radius:10px; font-size:0.85rem; text-align:center;">
+          <i class="fas fa-exclamation-circle"></i> No se pudo conectar a la nube: ${res.error || 'Error desconocido'}
+        </div>
+      `;
+      return;
+    }
+
+    const backups = res.backups || [];
+    if (backups.length === 0) {
+      container.innerHTML = `
+        <div style="padding:28px 16px; text-align:center; color:#64748b; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:12px;">
+          <i class="fas fa-cloud-upload-alt" style="font-size:2rem; color:#f38020; margin-bottom:8px; display:block;"></i>
+          <strong style="color:#334151; display:block; margin-bottom:4px;">No hay respaldos guardados en Cloudflare R2 todavía</strong>
+          <span style="font-size:0.8rem;">Haz clic arriba en "Guardar Alumnos en la Nube" para generar tu primera copia de seguridad.</span>
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = backups.map(b => {
+      const isMatch = (userLvl === 'bachillerato' && b.nivel.includes('Bachillerato')) ||
+                      (userLvl !== 'bachillerato' && (b.nivel.includes('Primaria') || b.nivel.includes('General')));
+      const badgeColor = isMatch ? '#f38020' : '#64748b';
+      const countDisplay = b.count > 0 ? `<span><i class="fas fa-user-graduate"></i> <strong>${b.count}</strong> alumnos</span>` : '';
+
+      return `
+        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:12px 16px; display:flex; justify-content:space-between; align-items:center; gap:12px; box-shadow:0 1px 3px rgba(0,0,0,0.05); transition:all 0.2s;">
+          <div style="flex:1; min-width:0;">
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px; flex-wrap:wrap;">
+              <strong style="color:#1e293b; font-size:0.88rem; word-break:break-all;"><i class="fas fa-file-archive" style="color:#f38020; margin-right:4px;"></i>${b.filename}</strong>
+              <span style="background:${badgeColor}; color:white; font-size:0.72rem; padding:2px 7px; border-radius:4px; font-weight:600;">${b.nivel}</span>
+              <span style="font-size:0.72rem; background:#ecfdf5; color:#065f46; border:1px solid #a7f3d0; padding:1px 6px; border-radius:4px;"><i class="fas fa-cloud"></i> R2</span>
+            </div>
+            <div style="display:flex; gap:12px; font-size:0.76rem; color:#64748b; flex-wrap:wrap;">
+              <span><i class="fas fa-calendar-alt"></i> ${b.fecha}</span>
+              <span><i class="fas fa-weight-hanging"></i> ${b.size}</span>
+              ${countDisplay}
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-shrink:0; flex-wrap:wrap;">
+            <button type="button" onclick="restoreFromCloud('${b.filename}')" style="background:#10b981; color:white; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:0.82rem; font-weight:600; display:flex; align-items:center; gap:6px; white-space:nowrap; box-shadow:0 2px 5px rgba(16,185,129,0.25); transition:background 0.2s;">
+              <i class="fas fa-database"></i> Usar en Base de Datos
+            </button>
+            ${(currentUser && currentUser.isAdmin) ? `
+            <button type="button" onclick="deleteCloudBackup('${b.filename}')" style="background:#ef4444; color:white; border:none; padding:8px 12px; border-radius:8px; cursor:pointer; font-size:0.82rem; font-weight:600; display:flex; align-items:center; gap:5px; white-space:nowrap; box-shadow:0 2px 5px rgba(239,68,68,0.25);" title="Eliminar respaldo de la nube">
+              <i class="fas fa-trash-alt"></i>
+            </button>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+  } catch (e) {
+    container.innerHTML = `
+      <div style="padding:16px; color:#ef4444; font-size:0.85rem; text-align:center;">
+        Error cargando respaldos: ${e}
+      </div>
+    `;
+  }
+}
+
+async function restoreFromCloud(filename) {
+  if (!confirm(`¿Estás seguro de que deseas usar la copia "${filename}" en la base de datos?\n\n` +
+               `• Se descargarán y restaurarán los alumnos, familiares y notas del respaldo.\n` +
+               `• Si un alumno ya existe (misma cédula), solo se actualizará su información.\n` +
+               `• No se crearán duplicados.\n\n` +
+               `¿Deseas continuar?`)) {
+    return;
+  }
+
+  const container = $('cloudBackupsContainer');
+  if (container) {
+    container.innerHTML = `
+      <div style="padding:30px; text-align:center; color:#f38020; font-size:0.95rem; font-weight:600;">
+        <i class="fas fa-spinner fa-spin" style="font-size:1.8rem; margin-bottom:10px; display:block;"></i>
+        Descargando desde Cloudflare R2 y restaurando datos...
+      </div>
+    `;
+  }
+
+  try {
+    const userLvl = currentUser ? currentUser.level : currentLevel;
+    const res = await eel.restore_from_cloud(filename, userLvl)();
+
+    if (res.success) {
+      const nw = res.count_new || 0;
+      const upd = res.count_updated || 0;
+      let msg = `\u00a1\u00c9xito!\n\nRestauraci\u00f3n completada desde la nube:\n`;
+      if (nw > 0) msg += `\u2022 ${nw} alumnos nuevos agregados\n`;
+      if (upd > 0) msg += `\u2022 ${upd} alumnos existentes actualizados\n`;
+      if (nw === 0 && upd === 0) msg += `\u2022 ${res.count} alumnos procesados\n`;
+      msg += `\nTodos los documentos y notas han sido restaurados.`;
+      alert(msg);
+
+      const updated = await eel.get_alumnos(null)();
+      students = updated;
+      await renderDashboard();
+      closeCloudModal();
+    } else {
+      alert("Error al restaurar la copia de seguridad: " + res.error);
+      await loadCloudBackups();
+    }
+  } catch (e) {
+    alert("Error inesperado al restaurar: " + e);
+    await loadCloudBackups();
+  }
+}
+
+// ============ ADMIN CLOUD CENTER ============
+
+// --- Storage info for Cloud Center view ---
+async function loadCldctrStorageInfo() {
+  const bar = $('cldctrProgressBar');
+  const usedTxt = $('cldctrUsedText');
+  const pctTxt = $('cldctrPctText');
+  const totalTxt = $('cldctrTotalText');
+  const detailsEl = $('cldctrDetails');
+
+  if (!bar && !usedTxt) return;
+
+  try {
+    const res = await eel.get_cloud_storage_info()();
+    if (res && res.success) {
+      const rawPct = res.percentage || 0;
+      // Mínimo visual: si hay datos, mostrar al menos 3% para que la barra sea visible
+      const pct = res.used_bytes > 0 ? Math.max(rawPct, 3) : 0;
+      const color = rawPct > 85 ? '#ef4444' : rawPct > 60 ? '#f59e0b' : '#f38020';
+
+      if (bar) {
+        bar.style.width = pct + '%';
+        bar.style.background = `linear-gradient(90deg,${color},${color}cc)`;
+      }
+      if (usedTxt) usedTxt.textContent = `Usado: ${res.used_str} de 10 GB`;
+      if (pctTxt) { pctTxt.textContent = rawPct.toFixed(2) + '%'; pctTxt.style.color = color; }
+      if (totalTxt) totalTxt.textContent = `10 GB (límite gratuito)`;
+      if (detailsEl) {
+        detailsEl.innerHTML = `
+          <span style="background:#ecfdf5; color:#065f46; border:1px solid #a7f3d0; padding:4px 10px; border-radius:6px; font-weight:600;">
+            <i class="fas fa-check-circle"></i> Libre: ${res.free_str}
+          </span>
+          <span style="background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:4px 10px; border-radius:6px; font-weight:600;">
+            <i class="fas fa-file-archive"></i> ${res.files_count || 0} respaldo(s)
+          </span>
+          <span style="background:#fafafa; color:#64748b; border:1px solid #e2e8f0; padding:4px 10px; border-radius:6px;">
+            <i class="fas fa-database"></i> ${res.used_str}
+          </span>`;
+      }
+    } else {
+      if (usedTxt) usedTxt.textContent = 'Error al obtener datos de almacenamiento';
+      if (pctTxt) pctTxt.textContent = '—';
+    }
+  } catch(e) {
+    if (usedTxt) usedTxt.textContent = 'Error de conexión con la nube';
+    if (pctTxt) pctTxt.textContent = '—';
+  }
+}
+window.loadCldctrStorageInfo = loadCldctrStorageInfo;
+
+
+
+// --- Cargar años/grados disponibles según nivel seleccionado ---
+async function updateCloudPeriodSelect() {
+  const levelSel = $('adminCloudLevelSelect');
+  const periodSel = $('adminCloudPeriodSelect');
+  if (!periodSel) return;
+
+  const level = levelSel ? levelSel.value : 'Todos';
+  periodSel.innerHTML = '<option value="">Todos los años/grados del nivel</option>';
+
+  try {
+    const res = await eel.get_available_periods_for_backup(level)();
+    if (res.success && res.periods && res.periods.length > 0) {
+      res.periods.forEach(p => {
+        const val = typeof p === 'object' ? p.periodo : p;
+        const lbl = typeof p === 'object' ? `${p.periodo} (${p.nivel})` : p;
+        const opt = document.createElement('option');
+        opt.value = val;
+        opt.textContent = lbl;
+        periodSel.appendChild(opt);
+      });
+    }
+  } catch(e) {
+    console.error('Error cargando períodos:', e);
+  }
+}
+window.updateCloudPeriodSelect = updateCloudPeriodSelect;
+
+// --- Guardar desde Centro de Nube (admin) ---
+async function saveStudentsFromAdminCloud() {
+  const btn = $('btnAdminSaveCloud');
+  const levelSel = $('adminCloudLevelSelect');
+  const periodSel = $('adminCloudPeriodSelect');
+  const level = levelSel ? levelSel.value : 'Todos';
+  const periodoFilter = periodSel ? periodSel.value : '';
+
+  const labelTarget = periodoFilter
+    ? `${level} — ${periodoFilter}`
+    : level;
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Guardando...';
+  }
+
+  try {
+    const res = await eel.backup_to_cloud(null, level, null, periodoFilter)();
+    if (res.success) {
+      alert(`\u00a1\u00c9xito!\n\nRespaldo de "${labelTarget}" guardado en Cloudflare R2.\nArchivo: ${res.filename || ''}\nAlumnos respaldados: ${res.count || 0}`);
+      await loadCldctrStorageInfo();
+      await loadAdminCloudBackups();
+    } else {
+      alert('Error al guardar en la nube: ' + (res.error || 'Error desconocido'));
+    }
+  } catch (e) {
+    alert('Error inesperado: ' + e);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fas fa-cloud-upload-alt"></i> Guardar en la Nube';
+    }
+  }
+}
+window.saveStudentsFromAdminCloud = saveStudentsFromAdminCloud;
+
+// --- Recuperar ambos niveles desde Centro de Nube (admin) ---
+async function adminRestoreBothLevels() {
+  const btn = $('btnAdminRestoreBoth');
+  if (!confirm('Se restaurar\u00e1n simult\u00e1neamente los \u00faltimos respaldos de Primaria y Bachillerato desde Cloudflare R2.\n\n\u00bfDeseas continuar?')) return;
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Restaurando...';
+  }
+
+  try {
+    const res = await eel.restore_latest_cloud_backup()();
+    if (res.success) {
+      let detailMsg = '';
+      if (res.details && res.details.length) {
+        detailMsg = '\n\nArchivos restaurados:\n' + res.details.map(d => {
+          const nw = d.count_new || 0;
+          const upd = d.count_updated || 0;
+          return `\u2022 ${d.nivel}: ${d.filename} (${nw} nuevos, ${upd} actualizados)`;
+        }).join('\n');
+      }
+      const totalNew = res.count_new || 0;
+      const totalUpd = res.count_updated || 0;
+      alert(`\u00a1Restauraci\u00f3n exitosa!\n\n\u2022 Alumnos nuevos agregados: ${totalNew}\n\u2022 Alumnos existentes actualizados (sin duplicar): ${totalUpd}${detailMsg}`);
+      await loadCldctrStorageInfo();
+      await loadAdminCloudBackups();
+      // Refresh main student list if loaded
+      try {
+        const updated = await eel.get_alumnos(null)();
+        if (updated) { students = updated; renderDashboard(); }
+      } catch(_) {}
+    } else {
+      alert('Error al restaurar: ' + (res.error || 'Error desconocido'));
+    }
+  } catch (e) {
+    alert('Error inesperado al restaurar: ' + e);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fas fa-cloud-download-alt"></i> Recuperar Ambos Niveles';
+    }
+  }
+}
+window.adminRestoreBothLevels = adminRestoreBothLevels;
+
+// --- Cargar historial de respaldos en la vista admin ---
+async function loadAdminCloudBackups() {
+  const container = $('adminCloudHistoryContainer');
+  if (!container) return;
+
+  container.innerHTML = `
+    <div style="padding:20px; text-align:center; color:#94a3b8; font-size:0.88rem;">
+      <i class="fas fa-spinner fa-spin" style="font-size:1.5rem; display:block; margin-bottom:8px;"></i>
+      Cargando historial desde Cloudflare R2...
+    </div>`;
+
+  try {
+    const res = await eel.get_cloud_backups()();
+
+    if (!res.success) {
+      container.innerHTML = `
+        <div style="padding:16px; color:#ef4444; background:#fef2f2; border:1px solid #fecaca; border-radius:10px; font-size:0.85rem; display:flex; align-items:center; gap:10px;">
+          <i class="fas fa-exclamation-circle"></i>
+          No se pudo conectar a Cloudflare R2: ${res.error || 'Error desconocido'}
+        </div>`;
+      return;
+    }
+
+    const backups = res.backups || [];
+    if (backups.length === 0) {
+      container.innerHTML = `
+        <div style="padding:28px 16px; text-align:center; color:#64748b; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:12px;">
+          <i class="fas fa-cloud-upload-alt" style="font-size:2rem; color:#f38020; margin-bottom:8px; display:block;"></i>
+          <strong style="color:#334155; display:block; margin-bottom:4px;">No hay respaldos en la nube todav\u00eda</strong>
+          <span style="font-size:0.8rem;">Usa el bot\u00f3n "Guardar en la Nube" para crear tu primer respaldo.</span>
+        </div>`;
+      return;
+    }
+
+    container.innerHTML = backups.map(b => {
+      const nivelColor = b.nivel.includes('Bachillerato') ? '#4f46e5' :
+                         b.nivel.includes('Primaria') ? '#059669' : '#f38020';
+      const countBadge = b.count > 0
+        ? `<span style="font-size:0.72rem; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:1px 7px; border-radius:4px;"><i class="fas fa-user-graduate"></i> ${b.count} alumnos</span>`
+        : '';
+
+      return `
+        <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:12px; padding:14px 18px; display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap; box-shadow:0 1px 3px rgba(0,0,0,0.04);">
+          <div style="flex:1; min-width:0;">
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:5px; flex-wrap:wrap;">
+              <i class="fas fa-file-archive" style="color:#f38020;"></i>
+              <strong style="color:#1e293b; font-size:0.86rem; word-break:break-all;">${b.filename}</strong>
+              <span style="background:${nivelColor}; color:white; font-size:0.72rem; padding:2px 7px; border-radius:4px; font-weight:600; white-space:nowrap;">${b.nivel}</span>
+              ${countBadge}
+            </div>
+            <div style="display:flex; gap:14px; font-size:0.76rem; color:#64748b; flex-wrap:wrap;">
+              <span><i class="fas fa-calendar-alt"></i> ${b.fecha}</span>
+              <span><i class="fas fa-weight-hanging"></i> ${b.size}</span>
+              <span style="background:#ecfdf5; color:#065f46; border:1px solid #a7f3d0; padding:1px 6px; border-radius:4px; font-size:0.7rem;"><i class="fas fa-cloud"></i> R2</span>
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-shrink:0; flex-wrap:wrap;">
+            <button type="button" onclick="restoreFromCloud('${b.filename}')"
+              style="background:#10b981; color:white; border:none; padding:8px 13px; border-radius:8px; cursor:pointer; font-size:0.8rem; font-weight:600; display:flex; align-items:center; gap:5px; white-space:nowrap; box-shadow:0 2px 5px rgba(16,185,129,0.25);">
+              <i class="fas fa-database"></i> Usar en BD
+            </button>
+            <button type="button" onclick="deleteCloudBackup('${b.filename}')"
+              style="background:#ef4444; color:white; border:none; padding:8px 13px; border-radius:8px; cursor:pointer; font-size:0.8rem; font-weight:600; display:flex; align-items:center; gap:5px; white-space:nowrap; box-shadow:0 2px 5px rgba(239,68,68,0.25);"
+              title="Eliminar este respaldo de Cloudflare R2 para liberar espacio">
+              <i class="fas fa-trash-alt"></i> Eliminar
+            </button>
+          </div>
+        </div>`;
+    }).join('');
+
+  } catch (e) {
+    container.innerHTML = `
+      <div style="padding:16px; color:#ef4444; font-size:0.85rem; text-align:center;">
+        Error cargando historial: ${e}
+      </div>`;
+  }
+}
+window.loadAdminCloudBackups = loadAdminCloudBackups;
+
+// --- Eliminar un respaldo de Cloudflare R2 ---
+async function deleteCloudBackup(filename) {
+  if (!confirm(
+    `\u00bfEliminar definitivamente el respaldo "${filename}" de Cloudflare R2?\n\n` +
+    `\u26a0\ufe0f Esta acci\u00f3n es IRREVERSIBLE y liberar\u00e1 espacio en la nube.\n\n` +
+    `\u00bfDeseas continuar?`
+  )) return;
+
+  try {
+    const res = await eel.delete_cloud_backup(filename)();
+    if (res.success) {
+      await loadCldctrStorageInfo();
+      await loadAdminCloudBackups();
+      // Also refresh modal list if open
+      try { await loadCloudBackups(); } catch(_) {}
+      // Show brief success toast
+      const toast = document.createElement('div');
+      toast.style.cssText = 'position:fixed;bottom:24px;right:24px;background:#1e293b;color:white;padding:12px 20px;border-radius:10px;font-size:0.88rem;font-weight:600;z-index:99999;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(0,0,0,0.3);';
+      toast.innerHTML = '<i class="fas fa-check-circle" style="color:#10b981;"></i> Respaldo eliminado de la nube exitosamente';
+      document.body.appendChild(toast);
+      setTimeout(() => toast.remove(), 3500);
+    } else {
+      alert('Error al eliminar: ' + (res.error || 'Error desconocido'));
+    }
+  } catch (e) {
+    alert('Error inesperado al eliminar: ' + e);
+  }
+}
+window.deleteCloudBackup = deleteCloudBackup;
+
+// --- Wire up admin cloud action buttons on load ---
+(function setupAdminCloudButtons() {
+  const saveBtn = $('btnAdminSaveCloud');
+  if (saveBtn) saveBtn.addEventListener('click', saveStudentsFromAdminCloud);
+  const restoreBtn = $('btnAdminRestoreBoth');
+  if (restoreBtn) restoreBtn.addEventListener('click', adminRestoreBothLevels);
+})();
 
 // ============ INIT ============
 showScreen('login');
