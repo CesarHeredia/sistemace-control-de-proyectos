@@ -66,7 +66,11 @@
         <h2 style="margin:0; font-size: 1.5rem; color: #1e293b; padding: 20px;"><i class="fas fa-users-cog"></i> Panel
           de Administración</h2>
       </div>
-      <div class="topbar-right" style="padding: 20px;">
+      <div class="topbar-right" style="padding: 20px; display: flex; align-items: center; gap: 10px;">
+        <button type="button" id="btnOpenAdminCloud" title="Centro de Nube y Respaldos"
+          style="background: linear-gradient(135deg, #f38020, #e55a00); border: none; padding: 8px 14px; border-radius: 8px; cursor: pointer; color: white; font-weight: 600; font-size: 0.9rem; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 2px 6px rgba(243,128,32,0.28);">
+          <i class="fas fa-cloud"></i> Nube
+        </button>
         <button id="adminLogoutBtn" class="btn-logout"
           style="background: white; border: 1px solid #e2e8f0; padding: 8px 16px; border-radius: 8px; cursor: pointer; color: #ef4444; font-weight: 600;">
           <i class="fas fa-sign-out-alt"></i> Cerrar Sesión
@@ -152,26 +156,6 @@
             style="width: 100%; margin: 0; background: #d97706; display: flex; align-items: center; justify-content: center; gap: 8px;">
             <span>Modificar Cuentas Profesores</span>
             <i class="fas fa-arrow-right"></i>
-          </button>
-        </div>
-
-        <!-- BOTÓN 4: CENTRO DE NUBE Y RESPALDOS (CLOUDFLARE R2) -->
-        <div
-          style="background: white; border-radius: 16px; padding: 24px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); display: flex; flex-direction: column; justify-content: space-between; border: 1px solid #e2e8f0; transition: transform 0.2s, box-shadow 0.2s;">
-          <div>
-            <div
-              style="width: 48px; height: 48px; background: #fff7ed; color: #f38020; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; margin-bottom: 16px;">
-              <i class="fas fa-cloud"></i>
-            </div>
-            <h3 style="margin: 0 0 8px; color: #1e293b; font-size: 1.2rem; font-weight: 700;">Centro de Nube y Respaldos</h3>
-            <p style="margin: 0 0 20px; color: #64748b; font-size: 0.88rem; line-height: 1.5;">
-              Control de almacenamiento (10 GB), historial completo de envíos a la nube, recuperación y eliminación de archivos.
-            </p>
-          </div>
-          <button type="button" id="btnOpenAdminCloud" class="btn-login"
-            style="width: 100%; margin: 0; background: linear-gradient(135deg, #f38020, #e55a00); display: flex; align-items: center; justify-content: center; gap: 8px;">
-            <span>Gestionar Nube y Respaldos</span>
-            <i class="fas fa-cloud"></i>
           </button>
         </div>
 

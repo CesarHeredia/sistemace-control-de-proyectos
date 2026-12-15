@@ -1210,10 +1210,50 @@ R2_ACCESS_KEY = '3e7a20e9f2f25593711536744282427d'
 R2_SECRET_KEY = '238fdc516b7dd7954961337678e24a2576e1829d591787d6d29cdc6aa56c6ac5'
 R2_BUCKET = 'respaldos-colegio'
 
+_R2_CLOCK_OFFSET_SEC = None
+_ORIG_BOTOCORE_GET_DT = None
+
+def _sync_r2_clock_if_needed():
+    """Sincroniza la hora usada por botocore con el servidor de Cloudflare R2 si el reloj de Windows está desfasado."""
+    global _R2_CLOCK_OFFSET_SEC, _ORIG_BOTOCORE_GET_DT
+    if _R2_CLOCK_OFFSET_SEC is not None:
+        return
+    try:
+        import urllib.request
+        import urllib.error
+        import email.utils
+        import datetime
+        import botocore.auth
+
+        req = urllib.request.Request(R2_ENDPOINT, method='HEAD')
+        try:
+            resp = urllib.request.urlopen(req, timeout=4)
+            date_hdr = resp.headers.get('Date')
+        except urllib.error.HTTPError as e:
+            date_hdr = e.headers.get('Date')
+
+        if not date_hdr:
+            _R2_CLOCK_OFFSET_SEC = 0.0
+            return
+
+        srv_dt = email.utils.parsedate_to_datetime(date_hdr)
+        offset = (srv_dt - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+        _R2_CLOCK_OFFSET_SEC = offset
+
+        if abs(offset) > 60:
+            if _ORIG_BOTOCORE_GET_DT is None:
+                _ORIG_BOTOCORE_GET_DT = botocore.auth.get_current_datetime
+            orig_fn = _ORIG_BOTOCORE_GET_DT
+            botocore.auth.get_current_datetime = lambda: orig_fn() + datetime.timedelta(seconds=_R2_CLOCK_OFFSET_SEC)
+    except Exception:
+        # Si falla la consulta de hora (ej. sin internet), no bloquear y dejar que boto3 maneje el error normal
+        pass
+
 def get_r2_client():
     """Retorna un cliente boto3 configurado para Cloudflare R2."""
     import boto3
     from botocore.config import Config
+    _sync_r2_clock_if_needed()
     return boto3.client(
         's3',
         endpoint_url=R2_ENDPOINT,
